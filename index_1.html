@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monster Catch: Rareza y Colección</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #000; color: #fff; overflow: hidden; font-family: sans-serif; }
+        canvas { display: block; }
+        
+        #ui-top {
+            position: absolute;
+            top: 20px; left: 50%;
+            transform: translateX(-50%);
+            font-size: 50px;
+            color: #00f2ff;
+            text-shadow: 0 0 20px #00f2ff;
+            pointer-events: none;
+        }
+
+        #pokedex {
+            position: absolute;
+            bottom: 0; left: 0; width: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            padding: 15px;
+            border-top: 2px solid #333;
+            pointer-events: none;
+        }
+
+        .slot {
+            margin: 0 20px;
+            text-align: center;
+            font-size: 24px;
+        }
+
+        .slot span { display: block; font-size: 40px; }
+        .count { color: #00f2ff; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-top">PUNTOS: <span id="total-score">0</span></div>
+
+    <div id="pokedex">
+        <!-- Los contadores se generan por JS -->
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('total-score');
+        const pokedex = document.getElementById('pokedex');
+
+        let totalScore = 0;
+        let creatures = [];
+        let particles = [];
+
+        // Configuración de rarezas
+        const CONFIG = [
+            { id: 'comun', emojis: ['👾', '🐙', '🐝'], speed: 3, points: 10, color: '#00ff41', chance: 0.6 },
+            { id: 'raro', emojis: ['🦊', '🦄'], speed: 7, points: 50, color: '#00f2ff', chance: 0.3 },
+            { id: 'legendario', emojis: ['🐉', '👻'], speed: 12, points: 150, color: '#ff00e1', chance: 0.1 }
+        ];
+
+        let counts = {};
+
+        function init() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            
+            // Inicializar contadores en la UI
+            pokedex.innerHTML = '';
+            CONFIG.forEach(tipo => {
+                tipo.emojis.forEach(emoji => {
+                    counts[emoji] = 0;
+                    const div = document.createElement('div');
+                    div.className = 'slot';
+                    div.innerHTML = `<span>${emoji}</span><div class="count" id="count-${emoji}">0</div>`;
+                    pokedex.appendChild(div);
+                });
+            });
+
+            // Generar criaturas iniciales
+            for(let i=0; i<7; i++) creatures.push(new Creature());
+        }
+
+        class Creature {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                // Selección por probabilidad
+                const rand = Math.random();
+                if (rand < 0.1) this.type = CONFIG[2];      // Legendario
+                else if (rand < 0.4) this.type = CONFIG[1]; // Raro
+                else this.type = CONFIG[0];                 // Común
+
+                this.emoji = this.type.emojis[Math.floor(Math.random() * this.type.emojis.length)];
+                this.size = 90;
+                this.x = Math.random() * (canvas.width - 100) + 50;
+                this.y = Math.random() * (canvas.height * 0.6) + 100;
+                
+                // Dirección aleatoria multiplicada por su velocidad base
+                const angle = Math.random() * Math.PI * 2;
+                this.dx = Math.cos(angle) * this.type.speed;
+                this.dy = Math.sin(angle) * (this.type.speed * 0.5);
+            }
+
+            update() {
+                this.x += this.dx;
+                this.y += this.dy;
+
+                if (this.x < 50 || this.x > canvas.width - 50) this.dx *= -1;
+                if (this.y < 50 || this.y > canvas.height * 0.7) this.dy *= -1;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.shadowBlur = 30;
+                ctx.shadowColor = this.type.color;
+                ctx.font = `${this.size}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.emoji, this.x, this.y);
+                ctx.restore();
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x; this.y = y; this.color = color;
+                this.radius = Math.random() * 6 + 2;
+                this.dx = (Math.random() - 0.5) * 20;
+                this.dy = (Math.random() - 0.5) * 20;
+                this.alpha = 1;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+            update() {
+                this.x += this.dx; this.y += this.dy;
+                this.alpha -= 0.03;
+            }
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            const hitX = e.clientX;
+            const hitY = e.clientY;
+            let acertado = false;
+
+            creatures.forEach(c => {
+                const dist = Math.hypot(hitX - c.x, hitY - c.y);
+                // Si la distancia es menor al radio de la criatura (con margen)
+                if (dist < c.size * 0.7) {
+                    capturar(c);
+                    acertado = true;
+                }
+            });
+
+            // Solo hay feedback si se acierta (como pediste)
+            // Si quieres ver dónde pegó la pelota para debug, podrías comentar esta línea
+        });
+
+        function capturar(c) {
+            // Actualizar Puntos
+            totalScore += c.type.points;
+            scoreDisplay.innerText = totalScore;
+
+            // Actualizar Inventario
+            counts[c.emoji]++;
+            document.getElementById(`count-${c.emoji}`).innerText = counts[c.emoji];
+
+            // Feedback Visual (solo en captura)
+            for(let i=0; i<30; i++) particles.push(new Particle(c.x, c.y, c.type.color));
+
+            // Reiniciar criatura
+            c.reset();
+        }
+
+        function loop() {
+            ctx.fillStyle = 'black';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            particles = particles.filter(p => p.alpha > 0);
+            particles.forEach(p => { p.update(); p.draw(); });
+
+            creatures.forEach(c => {
+                c.update();
+                c.draw();
+            });
+
+            requestAnimationFrame(loop);
+        }
+
+        window.addEventListener('resize', init);
+        init();
+        loop();
+    </script>
+</body>
+</html>
